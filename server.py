@@ -29,6 +29,7 @@ from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
+SNAPSHOT = ROOT / "snapshot" / "state.json"
 LOCK = threading.RLock()
 TOKEN = secrets.token_urlsafe(32)
 JOB = {"running": False, "done": 0, "total": 0, "date": None, "errors": [],
@@ -134,6 +135,8 @@ def parse_matrix(filename, content):
 
 def load_state():
     path = DATA / "state.json"
+    if not path.exists() and DATA == ROOT / "data":
+        path = SNAPSHOT
     if path.exists():
         state = json.loads(path.read_text())
         state["preferences"] = {**copy.deepcopy(PREFS), **state.get("preferences", {})}
@@ -197,14 +200,15 @@ def rebound_query_text(date):
         f"{cn(date)}涨停", "股票简称", "股票代码"]), [two_back, previous]
 
 
-def request_wencai(query, page=1):
+def request_wencai(query, page=1, *, limit=10, call_type=None):
     key = os.environ.get("IWENCAI_API_KEY", "")
     if not key: raise ValueError("请先在“数据设置”中配置问财密钥。")
-    call_type = JOB.get("callType", "normal") if JOB.get("running") else "normal"
+    if call_type is None:
+        call_type = JOB.get("callType", "normal") if JOB.get("running") else "normal"
     headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json",
         "X-Claw-Call-Type": call_type, "X-Claw-Skill-Id": "hithink-astock-selector", "X-Claw-Skill-Version": "1.0.0",
         "X-Claw-Plugin-Id": "none", "X-Claw-Plugin-Version": "none", "X-Claw-Trace-Id": secrets.token_hex(32)}
-    body = json.dumps({"query": query, "page": str(page), "limit": "10", "is_cache": "1", "expand_index": "true"}).encode()
+    body = json.dumps({"query": query, "page": str(page), "limit": str(limit), "is_cache": "1", "expand_index": "true"}).encode()
     curl = shutil.which("curl")
     if curl:
         # Use the operating system's trusted TLS roots. Credentials enter curl through stdin,
